@@ -1,12 +1,15 @@
 package appsync
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -241,18 +244,51 @@ func NewPureWebSocketHandlerFunc(conn_ack_delay, start_ack_delay, complete_delay
 	}
 }
 
+// syncBuffer is a bytes.Buffer safe for concurrent writes from slog.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 func TestRealtimeWebSocketOperation_ConnectRedactsHeaders(t *testing.T) {
+	logs := &syncBuffer{}
+	orig := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	defer slog.SetDefault(orig)
+
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	op := &realtimeWebSocketOperation{ctx: ctx}
 
 	header := []byte(`{"Authorization":"secret-signature","X-Amz-Security-Token":"secret-token"}`)
-	err := op.connect("wss://example.com:bad/graphql", header, []byte("{}"))
+	b64h := base64.StdEncoding.EncodeToString(header)
+	endpoint := "wss://example.com:bad/graphql"
+	err := op.connect(endpoint, header, []byte("{}"))
 	if err == nil {
 		t.Fatal("connect() error = nil, want error")
 	}
-	if strings.Contains(err.Error(), "header=") || strings.Contains(err.Error(), "payload=") {
-		t.Errorf("connect() error leaks query: %v", err)
+	if strings.Contains(err.Error(), b64h) {
+		t.Errorf("connect() error leaks signed headers: %v", err)
+	}
+
+	got := logs.String()
+	if !strings.Contains(got, endpoint) {
+		t.Fatalf("logs do not contain the dial error for %q:\n%s", endpoint, got)
+	}
+	if strings.Contains(got, b64h) || strings.Contains(got, "header=") {
+		t.Errorf("logs leak signed headers:\n%s", got)
 	}
 }
 
