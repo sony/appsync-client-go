@@ -1,6 +1,7 @@
 package appsync
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -237,5 +238,35 @@ func NewPureWebSocketHandlerFunc(conn_ack_delay, start_ack_delay, complete_delay
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		}
 		go pureWebSocketSession(ws, conn_ack_delay, start_ack_delay, complete_delay)
+	}
+}
+
+func TestRealtimeWebSocketOperation_ConnectRedactsHeaders(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	op := &realtimeWebSocketOperation{ctx: ctx}
+
+	header := []byte(`{"Authorization":"secret-signature","X-Amz-Security-Token":"secret-token"}`)
+	err := op.connect("wss://example.com:bad/graphql", header, []byte("{}"))
+	if err == nil {
+		t.Fatal("connect() error = nil, want error")
+	}
+	if strings.Contains(err.Error(), "header=") || strings.Contains(err.Error(), "payload=") {
+		t.Errorf("connect() error leaks query: %v", err)
+	}
+}
+
+func TestRedactDialError(t *testing.T) {
+	endpoint := "wss://example.com:bad/graphql"
+	_, _, err := websocket.DefaultDialer.Dial(endpoint+"?header=c2VjcmV0&payload=e30=", nil)
+	if err == nil {
+		t.Fatal("Dial() error = nil, want error")
+	}
+	got := redactDialError(err, endpoint).Error()
+	if strings.Contains(got, "header=") || strings.Contains(got, "c2VjcmV0") {
+		t.Errorf("redactDialError() = %q, leaks query", got)
+	}
+	if !strings.Contains(got, endpoint) {
+		t.Errorf("redactDialError() = %q, want it to contain %q", got, endpoint)
 	}
 }

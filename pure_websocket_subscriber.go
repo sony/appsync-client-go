@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/cenkalti/backoff/v5"
@@ -266,6 +267,7 @@ func (r *realtimeWebSocketOperation) connect(realtimeEndpoint string, header, pa
 	connect := func() (string, error) {
 		ws, _, err := websocket.DefaultDialer.DialContext(r.ctx, endpoint, http.Header{"sec-websocket-protocol": []string{"graphql-ws"}})
 		if err != nil {
+			err = redactDialError(err, realtimeEndpoint)
 			slog.Error("error connecting to websocket", "error", err)
 			return "", err
 		}
@@ -283,6 +285,17 @@ func (r *realtimeWebSocketOperation) connect(realtimeEndpoint string, header, pa
 
 	go r.readLoop()
 	return nil
+}
+
+// redactDialError removes the query string of the dialed URL from err.
+// The query carries the signed headers, including the SigV4 signature and
+// the session token, so it must not reach logs or callers.
+func redactDialError(err error, realtimeEndpoint string) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		urlErr.URL = realtimeEndpoint
+	}
+	return err
 }
 
 func (r *realtimeWebSocketOperation) onConnected(payload []byte) bool {
