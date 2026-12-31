@@ -6,7 +6,7 @@ inspecode:
       - "internal/"
       - "**/*_test.go"
     runtime:
-      go: 1.23
+      go: 1.25
   cpd: default
   dependency-check:
     machine:
