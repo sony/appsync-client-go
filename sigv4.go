@@ -112,7 +112,7 @@ func (s *_signer) signWS(payload []byte) (map[string]string, error) {
 		if token != "" {
 			headers["X-Amz-Security-Token"] = token
 		}
-		slog.Debug("signed ws headers", "headers", headers)
+		slog.Debug("signed ws headers")
 		return headers, nil
 	}
 	return map[string]string{}, errors.New("unsupported signer")

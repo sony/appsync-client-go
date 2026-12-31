@@ -140,11 +140,11 @@ func (p *PureWebSocketSubscriber) Start() error {
 	}
 	bheader, err := json.Marshal(header)
 	if err != nil {
-		slog.Error("error marshalling headers during Start", "error", err, "header", header)
+		slog.Error("error marshalling headers during Start", "error", err)
 		return err
 	}
 	if err := p.op.connect(p.realtimeEndpoint, bheader, bpayload); err != nil {
-		slog.ErrorContext(p.op.ctx, "error connecting to websocket", "error", err, "realtimeEndpoint", p.realtimeEndpoint, "header", bheader, "payload", bpayload)
+		slog.ErrorContext(p.op.ctx, "error connecting to websocket", "error", err, "realtimeEndpoint", p.realtimeEndpoint, "payload", bpayload)
 		return err
 	}
 
